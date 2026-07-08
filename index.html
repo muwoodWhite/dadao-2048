@@ -1,0 +1,2045 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>大道推演 · 寻道二零四八</title>
+<style>
+/* ========================================================================
+   大道推演 — 寻道大千风格2048
+   全部样式内联，无外部依赖
+   ======================================================================== */
+
+/* ---------- 基础重置 ---------- */
+*, *::before, *::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:root {
+  /* 背景色系 */
+  --bg-deep: #0a0a1a;
+  --bg-mid: #1a1a2e;
+  --board-bg: rgba(20, 20, 40, 0.6);
+  --cell-bg: rgba(255, 255, 255, 0.04);
+
+  /* 文字色 */
+  --text-gold: #f5d76e;
+  --text-white: #f0f0ff;
+  --text-dim: #8888aa;
+
+  /* 尺寸 */
+  --board-size: 460px;
+  --gap: 12px;
+  --cell-size: calc((var(--board-size) - var(--gap) * 5) / 4);
+  --radius: 10px;
+
+  /* 字体 */
+  --font-cn: "STKaiti", "KaiTi", "楷体", "Noto Serif SC", serif;
+  --font-en: "Georgia", "Times New Roman", serif;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-deep);
+  font-family: var(--font-cn);
+  color: var(--text-white);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ---------- 背景层（星点 + 灵气粒子 Canvas） ---------- */
+#bgCanvas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* 背景径向渐变叠层 */
+.bg-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 20% 10%, rgba(80, 40, 120, 0.15), transparent 50%),
+    radial-gradient(ellipse at 80% 90%, rgba(40, 80, 120, 0.12), transparent 50%),
+    radial-gradient(ellipse at 50% 50%, rgba(20, 20, 40, 0.3), transparent 70%);
+}
+
+/* ---------- 主容器 ---------- */
+.app {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  gap: 14px;
+}
+
+/* ---------- 标题区 ---------- */
+.header {
+  text-align: center;
+  margin-bottom: 4px;
+}
+
+.title {
+  font-size: 34px;
+  font-weight: bold;
+  letter-spacing: 6px;
+  background: linear-gradient(180deg, #fff5d0 0%, #f5d76e 40%, #c9a227 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 0 20px rgba(245, 215, 110, 0.3);
+  filter: drop-shadow(0 2px 8px rgba(200, 160, 50, 0.4));
+}
+
+.subtitle {
+  font-size: 13px;
+  color: var(--text-dim);
+  letter-spacing: 4px;
+  margin-top: 4px;
+}
+
+/* ---------- 得分面板 ---------- */
+.score-panel {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.score-box {
+  background: var(--board-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(245, 215, 110, 0.2);
+  border-radius: var(--radius);
+  padding: 8px 20px;
+  min-width: 130px;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.score-box::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(245, 215, 110, 0.6), transparent);
+}
+
+.score-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  letter-spacing: 3px;
+}
+
+.score-value {
+  font-size: 24px;
+  font-weight: bold;
+  color: var(--text-gold);
+  font-family: var(--font-en);
+  text-shadow: 0 0 10px rgba(245, 215, 110, 0.4);
+  line-height: 1.2;
+  transition: transform 0.2s ease;
+}
+
+.score-value.bump {
+  transform: scale(1.25);
+}
+
+/* ---------- 控制按钮 ---------- */
+.controls {
+  display: flex;
+  gap: 10px;
+}
+
+.btn {
+  background: var(--board-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(245, 215, 110, 0.25);
+  border-radius: var(--radius);
+  color: var(--text-gold);
+  font-family: var(--font-cn);
+  font-size: 14px;
+  padding: 8px 22px;
+  cursor: pointer;
+  letter-spacing: 2px;
+  transition: all 0.2s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.btn:hover {
+  background: rgba(245, 215, 110, 0.12);
+  border-color: rgba(245, 215, 110, 0.5);
+  box-shadow: 0 0 16px rgba(245, 215, 110, 0.2);
+}
+
+.btn:active {
+  transform: scale(0.95);
+}
+
+.btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.btn-icon {
+  font-size: 16px;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+
+/* ---------- 棋盘 ---------- */
+.board-wrapper {
+  position: relative;
+}
+
+.board {
+  position: relative;
+  width: var(--board-size);
+  height: var(--board-size);
+  background: var(--board-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(245, 215, 110, 0.15);
+  border-radius: 16px;
+  padding: var(--gap);
+  box-shadow:
+    0 0 40px rgba(80, 40, 120, 0.3),
+    inset 0 0 60px rgba(20, 10, 40, 0.4);
+  touch-action: none;
+}
+
+/* 棋盘装饰角线 */
+.board::before,
+.board::after {
+  content: "";
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border: 2px solid rgba(245, 215, 110, 0.3);
+  pointer-events: none;
+}
+.board::before {
+  top: -2px;
+  left: -2px;
+  border-right: none;
+  border-bottom: none;
+  border-top-left-radius: 16px;
+}
+.board::after {
+  bottom: -2px;
+  right: -2px;
+  border-left: none;
+  border-top: none;
+  border-bottom-right-radius: 16px;
+}
+
+/* 棋盘背景格子 */
+.grid-bg {
+  position: absolute;
+  top: var(--gap);
+  left: var(--gap);
+  display: grid;
+  grid-template-columns: repeat(4, var(--cell-size));
+  grid-template-rows: repeat(4, var(--cell-size));
+  gap: var(--gap);
+}
+
+.grid-cell {
+  width: var(--cell-size);
+  height: var(--cell-size);
+  background: var(--cell-bg);
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 255, 255, 0.03);
+}
+
+/* ---------- 瓦片层 ---------- */
+.tile-layer {
+  position: absolute;
+  top: var(--gap);
+  left: var(--gap);
+  width: calc(var(--board-size) - var(--gap) * 2);
+  height: calc(var(--board-size) - var(--gap) * 2);
+  pointer-events: none;
+}
+
+/* 单个瓦片：用 absolute 定位 + transform 移动 */
+.tile {
+  position: absolute;
+  width: var(--cell-size);
+  height: var(--cell-size);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.13s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  will-change: transform;
+  overflow: hidden;
+}
+
+/* 瓦片内部光效层 */
+.tile-glow {
+  position: absolute;
+  top: -20%;
+  left: -20%;
+  width: 140%;
+  height: 140%;
+  pointer-events: none;
+  opacity: 0.6;
+  background: radial-gradient(ellipse at center, var(--glow-color, transparent) 0%, transparent 60%);
+}
+
+/* 瓦片高光层（顶部反光） */
+.tile-shine {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 45%;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), transparent);
+  pointer-events: none;
+}
+
+.tile-name {
+  font-size: 15px;
+  font-weight: bold;
+  letter-spacing: 2px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6), 0 0 8px rgba(0, 0, 0, 0.3);
+  position: relative;
+  z-index: 2;
+  line-height: 1.2;
+}
+
+.tile-num {
+  font-size: 13px;
+  font-family: var(--font-en);
+  opacity: 0.7;
+  margin-top: 2px;
+  position: relative;
+  z-index: 2;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* 大数字时缩小字体 */
+.tile.big-num .tile-name {
+  font-size: 13px;
+}
+.tile.big-num .tile-num {
+  font-size: 11px;
+}
+
+/* ---------- 各境界瓦片配色 ---------- */
+/* 练气期 2 */
+.tile-v2 {
+  background: linear-gradient(135deg, #2d4a3e, #3a6b54);
+  --glow-color: rgba(80, 200, 120, 0.4);
+  box-shadow: inset 0 0 20px rgba(100, 220, 140, 0.15), 0 2px 8px rgba(0,0,0,0.3);
+}
+.tile-v2 .tile-name { color: #b8f5cc; }
+
+/* 筑基期 4 */
+.tile-v4 {
+  background: linear-gradient(135deg, #1a4d6e, #2a6e94);
+  --glow-color: rgba(80, 160, 220, 0.4);
+  box-shadow: inset 0 0 20px rgba(100, 180, 240, 0.15), 0 2px 8px rgba(0,0,0,0.3);
+}
+.tile-v4 .tile-name { color: #b0dfff; }
+
+/* 金丹期 8 */
+.tile-v8 {
+  background: linear-gradient(135deg, #4a3000, #7a5c00);
+  --glow-color: rgba(220, 180, 50, 0.45);
+  box-shadow: inset 0 0 20px rgba(255, 200, 60, 0.2), 0 2px 8px rgba(0,0,0,0.3);
+}
+.tile-v8 .tile-name { color: #ffe8a0; }
+
+/* 元婴期 16 */
+.tile-v16 {
+  background: linear-gradient(135deg, #6b1a3e, #9e2e5c);
+  --glow-color: rgba(220, 80, 130, 0.45);
+  box-shadow: inset 0 0 22px rgba(240, 100, 150, 0.2), 0 2px 10px rgba(0,0,0,0.35);
+}
+.tile-v16 .tile-name { color: #ffc0d8; }
+
+/* 化神期 32 */
+.tile-v32 {
+  background: linear-gradient(135deg, #4a1a6b, #6e2e9e);
+  --glow-color: rgba(160, 80, 220, 0.5);
+  box-shadow: inset 0 0 22px rgba(180, 100, 240, 0.22), 0 2px 10px rgba(0,0,0,0.35);
+}
+.tile-v32 .tile-name { color: #d8b0ff; }
+
+/* 炼虚期 64 */
+.tile-v64 {
+  background: linear-gradient(135deg, #1a3a6b, #2e5e9e);
+  --glow-color: rgba(80, 120, 220, 0.5);
+  box-shadow: inset 0 0 24px rgba(100, 140, 240, 0.22), 0 2px 10px rgba(0,0,0,0.35);
+}
+.tile-v64 .tile-name { color: #b0c8ff; }
+
+/* 合体期 128 */
+.tile-v128 {
+  background: linear-gradient(135deg, #6b3a1a, #9e5e2e);
+  --glow-color: rgba(220, 140, 60, 0.5);
+  box-shadow: inset 0 0 24px rgba(240, 160, 80, 0.22), 0 2px 12px rgba(0,0,0,0.4);
+}
+.tile-v128 .tile-name { color: #ffd0a0; }
+
+/* 大乘期 256 */
+.tile-v256 {
+  background: linear-gradient(135deg, #6b1a1a, #9e2e2e);
+  --glow-color: rgba(220, 60, 60, 0.55);
+  box-shadow: inset 0 0 26px rgba(240, 80, 80, 0.25), 0 2px 12px rgba(0,0,0,0.4);
+}
+.tile-v256 .tile-name { color: #ffb0b0; }
+
+/* 渡劫期 512 */
+.tile-v512 {
+  background: linear-gradient(135deg, #3a6b1a, #5e9e2e);
+  --glow-color: rgba(140, 220, 60, 0.55);
+  box-shadow: inset 0 0 26px rgba(160, 240, 80, 0.25), 0 2px 12px rgba(0,0,0,0.4);
+}
+.tile-v512 .tile-name { color: #c8ff90; }
+
+/* 地仙 1024 */
+.tile-v1024 {
+  background: linear-gradient(135deg, #1a6b5e, #2e9e8a);
+  --glow-color: rgba(60, 220, 200, 0.6);
+  box-shadow: inset 0 0 28px rgba(80, 240, 220, 0.28), 0 2px 14px rgba(0,0,0,0.4);
+}
+.tile-v1024 .tile-name { color: #a0fff0; }
+
+/* 天仙 2048 */
+.tile-v2048 {
+  background: linear-gradient(135deg, #6b6b1a, #9e9e2e, #c9a227);
+  --glow-color: rgba(245, 215, 110, 0.7);
+  box-shadow: inset 0 0 30px rgba(255, 230, 120, 0.3), 0 0 30px rgba(245, 215, 110, 0.3), 0 2px 14px rgba(0,0,0,0.4);
+}
+.tile-v2048 .tile-name { color: #fff5d0; }
+.tile-v2048 .tile-glow { opacity: 0.9; }
+
+/* 仙帝 4096+ */
+.tile-v-max {
+  background: linear-gradient(135deg, #6b1a6b, #1a3a6b, #3a6b1a, #6b6b1a, #6b1a1a);
+  background-size: 300% 300%;
+  animation: rainbow 4s ease infinite;
+  --glow-color: rgba(255, 255, 255, 0.8);
+  box-shadow: inset 0 0 30px rgba(255, 255, 255, 0.3), 0 0 40px rgba(255, 200, 100, 0.4), 0 2px 14px rgba(0,0,0,0.4);
+}
+.tile-v-max .tile-name { color: #ffffff; }
+.tile-v-max .tile-glow { opacity: 1; }
+
+@keyframes rainbow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+/* ---------- 瓦片动画 ---------- */
+/* 新瓦片出现 */
+.tile.new {
+  animation: tileAppear 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes tileAppear {
+  0% { transform: var(--pos) scale(0); opacity: 0; }
+  100% { transform: var(--pos) scale(1); opacity: 1; }
+}
+
+/* 合并弹性 */
+.tile.merged {
+  animation: tileMerge 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+  z-index: 10;
+}
+@keyframes tileMerge {
+  0% { transform: var(--pos) scale(1); }
+  50% { transform: var(--pos) scale(1.22); }
+  100% { transform: var(--pos) scale(1); }
+}
+
+/* ---------- 粒子爆发 Canvas ---------- */
+#fxCanvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 20;
+}
+
+/* ---------- 突破提示 ---------- */
+.breakthrough-toast {
+  position: fixed;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0);
+  z-index: 100;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.breakthrough-toast.show {
+  animation: breakthroughShow 1.6s ease forwards;
+}
+
+@keyframes breakthroughShow {
+  0% { transform: translate(-50%, -50%) scale(0); opacity: 0; }
+  20% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; }
+  35% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  80% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1.1); opacity: 0; }
+}
+
+.bt-text {
+  font-size: 32px;
+  font-weight: bold;
+  letter-spacing: 8px;
+  background: linear-gradient(180deg, #fff5d0, #f5d76e, #c9a227);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 0 30px rgba(245, 215, 110, 0.6);
+  filter: drop-shadow(0 0 12px rgba(245, 215, 110, 0.5));
+}
+
+.bt-sub {
+  font-size: 16px;
+  color: var(--text-gold);
+  letter-spacing: 4px;
+  margin-top: 6px;
+  opacity: 0.8;
+}
+
+/* ---------- 游戏结束遮罩 ---------- */
+.overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(10, 10, 26, 0.82);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+.overlay.show {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.overlay-title {
+  font-size: 30px;
+  font-weight: bold;
+  letter-spacing: 6px;
+  color: var(--text-gold);
+  text-shadow: 0 0 20px rgba(245, 215, 110, 0.4);
+  margin-bottom: 8px;
+}
+
+.overlay-sub {
+  font-size: 15px;
+  color: var(--text-dim);
+  letter-spacing: 3px;
+  margin-bottom: 20px;
+}
+
+.overlay-score {
+  font-size: 16px;
+  color: var(--text-white);
+  letter-spacing: 2px;
+  margin-bottom: 4px;
+}
+
+.overlay-score-val {
+  font-size: 36px;
+  font-weight: bold;
+  color: var(--text-gold);
+  font-family: var(--font-en);
+  text-shadow: 0 0 15px rgba(245, 215, 110, 0.4);
+  margin-bottom: 24px;
+}
+
+.overlay .btn {
+  font-size: 16px;
+  padding: 10px 36px;
+}
+
+/* 胜利界面特殊样式 */
+.overlay.victory .overlay-title {
+  background: linear-gradient(180deg, #fff5d0, #f5d76e, #c9a227);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* ---------- 退出确认弹窗 ---------- */
+.exit-modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(10, 10, 26, 0.88);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+.exit-modal.show {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.exit-modal-title {
+  font-size: 26px;
+  font-weight: bold;
+  letter-spacing: 6px;
+  color: var(--text-gold);
+  text-shadow: 0 0 20px rgba(245, 215, 110, 0.4);
+  margin-bottom: 10px;
+}
+
+.exit-modal-sub {
+  font-size: 14px;
+  color: var(--text-dim);
+  letter-spacing: 3px;
+  margin-bottom: 28px;
+}
+
+.exit-modal-btns {
+  display: flex;
+  gap: 16px;
+}
+
+.exit-modal-btns .btn {
+  font-size: 15px;
+  padding: 10px 28px;
+}
+
+/* ---------- 提示文字 ---------- */
+.hint {
+  font-size: 12px;
+  color: var(--text-dim);
+  letter-spacing: 2px;
+  text-align: center;
+  margin-top: 2px;
+}
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 520px) {
+  :root {
+    --board-size: calc(100vw - 32px);
+    --gap: 10px;
+    --radius: 8px;
+  }
+
+  .title { font-size: 26px; letter-spacing: 4px; }
+  .subtitle { font-size: 11px; }
+  .score-box { min-width: 100px; padding: 6px 14px; }
+  .score-value { font-size: 20px; }
+  .btn { font-size: 13px; padding: 7px 16px; }
+  .tile-name { font-size: 13px; }
+  .tile-num { font-size: 11px; }
+  .tile.big-num .tile-name { font-size: 11px; }
+  .tile.big-num .tile-num { font-size: 9px; }
+  .bt-text { font-size: 24px; letter-spacing: 5px; }
+  .overlay-title { font-size: 24px; }
+  .overlay-score-val { font-size: 30px; }
+}
+
+@media (max-height: 740px) and (min-width: 521px) {
+  :root {
+    --board-size: 400px;
+  }
+  .title { font-size: 30px; }
+}
+
+/* 极小屏 */
+@media (max-width: 360px) {
+  .tile-name { font-size: 11px; letter-spacing: 1px; }
+  .tile-num { font-size: 9px; }
+  .tile.big-num .tile-name { font-size: 10px; }
+}
+
+/* ---------- 音效按钮特殊样式 ---------- */
+.btn-sound {
+  font-size: 18px;
+  padding: 8px 14px;
+  min-width: 44px;
+}
+</style>
+</head>
+<body>
+
+<!-- 背景星点粒子 Canvas -->
+<canvas id="bgCanvas"></canvas>
+<div class="bg-overlay"></div>
+
+<!-- 主应用 -->
+<div class="app">
+  <!-- 标题 -->
+  <div class="header">
+    <div class="title">大道推演</div>
+    <div class="subtitle">寻 道 · 二 零 四 八</div>
+  </div>
+
+  <!-- 得分面板 -->
+  <div class="score-panel">
+    <div class="score-box">
+      <div class="score-label">当 前 修 为</div>
+      <div class="score-value" id="score">0</div>
+    </div>
+    <div class="score-box">
+      <div class="score-label">最 高 修 为</div>
+      <div class="score-value" id="best">0</div>
+    </div>
+  </div>
+
+  <!-- 控制按钮 -->
+  <div class="controls">
+    <button class="btn" id="btnRestart"><span class="btn-icon">⟳</span>重新开始</button>
+    <button class="btn" id="btnUndo"><span class="btn-icon">↶</span>撤销一步</button>
+    <button class="btn btn-sound" id="btnSound" title="音效开关">♪</button>
+  </div>
+
+  <!-- 棋盘 -->
+  <div class="board-wrapper">
+    <div class="board" id="board">
+      <!-- 背景格子 -->
+      <div class="grid-bg" id="gridBg"></div>
+      <!-- 瓦片层 -->
+      <div class="tile-layer" id="tileLayer"></div>
+      <!-- 粒子特效 Canvas -->
+      <canvas id="fxCanvas"></canvas>
+      <!-- 游戏结束遮罩 -->
+      <div class="overlay" id="overlay">
+        <div class="overlay-title" id="overlayTitle">道心已断</div>
+        <div class="overlay-sub" id="overlaySub">修仙之路，暂止于此</div>
+        <div class="overlay-score">最终修为</div>
+        <div class="overlay-score-val" id="overlayScore">0</div>
+        <button class="btn" id="btnOverlayRestart"><span class="btn-icon">⟳</span>重踏仙途</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 操作提示 -->
+  <div class="hint">方向键 / WASD / 滑动屏幕 推演大道</div>
+</div>
+
+<!-- 退出确认弹窗 -->
+<div class="exit-modal" id="exitModal">
+  <div class="exit-modal-title">确认离开</div>
+  <div class="exit-modal-sub">修为未保存，离开将中断推演</div>
+  <div class="exit-modal-btns">
+    <button class="btn" id="btnExitCancel"><span class="btn-icon">✕</span>继续修炼</button>
+    <button class="btn" id="btnExitConfirm"><span class="btn-icon">⟶</span>确认离开</button>
+  </div>
+</div>
+
+<!-- 突破提示 -->
+<div class="breakthrough-toast" id="btToast">
+  <div class="bt-text" id="btText">突破！</div>
+  <div class="bt-sub" id="btSub">金丹期</div>
+</div>
+
+<script>
+"use strict";
+/* ========================================================================
+   大道推演 — 游戏逻辑
+   纯原生JS实现，无外部依赖
+   ======================================================================== */
+
+(function () {
+
+  /* ==================== 配置常量 ==================== */
+
+  var SIZE = 4; // 棋盘大小 4x4
+  var WIN_VALUE = 2048; // 胜利目标值
+
+  // 境界名称映射
+  var REALM_NAMES = {
+    2:    "练气",
+    4:    "筑基",
+    8:    "金丹",
+    16:   "元婴",
+    32:   "化神",
+    64:   "炼虚",
+    128:  "合体",
+    256:  "大乘",
+    512:  "渡劫",
+    1024: "地仙",
+    2048: "天仙"
+  };
+
+  // 境界全称（突破提示用）
+  var REALM_FULL = {
+    2:    "练气期",
+    4:    "筑基期",
+    8:    "金丹期",
+    16:   "元婴期",
+    32:   "化神期",
+    64:   "炼虚期",
+    128:  "合体期",
+    256:  "大乘期",
+    512:  "渡劫期",
+    1024: "地仙",
+    2048: "天仙",
+    4096: "仙帝"
+  };
+
+  // 突破提示文案
+  var BREAKTHROUGH_MSG = {
+    4:    "筑基成功",
+    8:    "金丹已成",
+    16:   "元婴出窍",
+    32:   "化神通天",
+    64:   "炼虚入圣",
+    128:  "合体归一",
+    256:  "大乘圆满",
+    512:  "渡劫飞升",
+    1024: "地仙之境",
+    2048: "天仙大道",
+    4096: "仙帝临世"
+  };
+
+  /* ==================== 游戏状态 ==================== */
+
+  // 棋盘数据：二维数组，0表示空格
+  var grid = [];
+
+  // 瓦片对象列表，每个瓦片有唯一id用于DOM追踪
+  // { id, value, row, col, merged, isNew, element }
+  var tiles = [];
+
+  // 瓦片ID计数器
+  var tileIdCounter = 0;
+
+  // 得分
+  var score = 0;
+  var bestScore = parseInt(localStorage.getItem("dao2048_best") || "0", 10);
+
+  // 撤销历史栈
+  var history = [];
+  var MAX_HISTORY = 10;
+
+  // 游戏状态
+  var isAnimating = false;
+  var gameOver = false;
+  var hasWon = false;
+  var continueAfterWin = false;
+
+  // 音效开关
+  var soundEnabled = true;
+
+  // 已显示过突破提示的值集合（避免重复提示）
+  var shownBreakthroughs = {};
+
+  /* ==================== DOM 引用 ==================== */
+
+  var boardEl = document.getElementById("board");
+  var gridBgEl = document.getElementById("gridBg");
+  var tileLayerEl = document.getElementById("tileLayer");
+  var fxCanvas = document.getElementById("fxCanvas");
+  var fxCtx = fxCanvas.getContext("2d");
+  var bgCanvas = document.getElementById("bgCanvas");
+  var bgCtx = bgCanvas.getContext("2d");
+  var scoreEl = document.getElementById("score");
+  var bestEl = document.getElementById("best");
+  var overlayEl = document.getElementById("overlay");
+  var overlayTitleEl = document.getElementById("overlayTitle");
+  var overlaySubEl = document.getElementById("overlaySub");
+  var overlayScoreEl = document.getElementById("overlayScore");
+  var btToastEl = document.getElementById("btToast");
+  var btTextEl = document.getElementById("btText");
+  var btSubEl = document.getElementById("btSub");
+  var btnRestart = document.getElementById("btnRestart");
+  var btnUndo = document.getElementById("btnUndo");
+  var btnOverlayRestart = document.getElementById("btnOverlayRestart");
+  var btnSound = document.getElementById("btnSound");
+
+  /* ==================== 粒子系统 ==================== */
+
+  // 合并粒子列表
+  var particles = [];
+  // 背景星点列表
+  var bgStars = [];
+  // 背景灵气粒子
+  var bgQi = [];
+
+  /* ==================== 工具函数 ==================== */
+
+  // 获取CSS变量值
+  function getCSSVar(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  // 动态获取格子尺寸（响应式）
+  function getCellSize() {
+    var gap = parseFloat(getCSSVar("--gap"));
+    var boardSize = parseFloat(getCSSVar("--board-size"));
+    return (boardSize - gap * (SIZE + 1)) / SIZE;
+  }
+
+  function getGap() {
+    return parseFloat(getCSSVar("--gap"));
+  }
+
+  // 计算瓦片在棋盘上的像素位置
+  function tilePos(row, col) {
+    var cellSize = getCellSize();
+    var gap = getGap();
+    return {
+      x: col * (cellSize + gap),
+      y: row * (cellSize + gap)
+    };
+  }
+
+  // 获取境界名称
+  function getRealmName(value) {
+    if (value >= 4096) return "仙帝";
+    return REALM_NAMES[value] || "???";
+  }
+
+  // 获取境界全称
+  function getRealmFull(value) {
+    if (value >= 4096) return "仙帝";
+    return REALM_FULL[value] || "";
+  }
+
+  // 获取瓦片CSS类名
+  function getTileClass(value) {
+    if (value >= 4096) return "tile-v-max";
+    return "tile-v" + value;
+  }
+
+  // 深拷贝当前棋盘状态（用于撤销）
+  function snapshotState() {
+    return {
+      grid: grid.map(function (row) { return row.slice(); }),
+      score: score,
+      tileIdCounter: tileIdCounter,
+      hasWon: hasWon,
+      continueAfterWin: continueAfterWin,
+      shownBreakthroughs: Object.assign({}, shownBreakthroughs),
+      tiles: tiles.map(function (t) {
+        return { id: t.id, value: t.value, row: t.row, col: t.col };
+      })
+    };
+  }
+
+  // 恢复状态
+  function restoreState(state) {
+    grid = state.grid.map(function (row) { return row.slice(); });
+    score = state.score;
+    tileIdCounter = state.tileIdCounter;
+    hasWon = state.hasWon || false;
+    continueAfterWin = state.continueAfterWin || false;
+    shownBreakthroughs = state.shownBreakthroughs ? Object.assign({}, state.shownBreakthroughs) : {};
+    // 清除当前瓦片DOM
+    tileLayerEl.innerHTML = "";
+    tiles = state.tiles.map(function (t) {
+      return { id: t.id, value: t.value, row: t.row, col: t.col, merged: false, isNew: false, element: null };
+    });
+    // 重新创建瓦片DOM
+    tiles.forEach(function (t) {
+      createTileElement(t);
+      positionTile(t);
+    });
+    updateScore();
+  }
+
+  /* ==================== 初始化 ==================== */
+
+  function initGridBg() {
+    gridBgEl.innerHTML = "";
+    for (var i = 0; i < SIZE * SIZE; i++) {
+      var cell = document.createElement("div");
+      cell.className = "grid-cell";
+      gridBgEl.appendChild(cell);
+    }
+  }
+
+  function initGame() {
+    // 初始化空棋盘
+    grid = [];
+    for (var i = 0; i < SIZE; i++) {
+      grid.push([0, 0, 0, 0]);
+    }
+    tiles = [];
+    tileIdCounter = 0;
+    score = 0;
+    history = [];
+    gameOver = false;
+    hasWon = false;
+    continueAfterWin = false;
+    shownBreakthroughs = {};
+    isAnimating = false;
+
+    tileLayerEl.innerHTML = "";
+    overlayEl.classList.remove("show", "victory");
+    // 清理可能残留的"继续修炼"按钮
+    var oldContinueBtn = document.getElementById("btnContinue");
+    if (oldContinueBtn) oldContinueBtn.remove();
+    updateUndoButton();
+
+    // 生成两个初始瓦片
+    addRandomTile();
+    addRandomTile();
+    renderTiles();
+    updateScore();
+  }
+
+  /* ==================== 瓦片管理 ==================== */
+
+  // 在随机空格生成新瓦片
+  function addRandomTile() {
+    var empty = [];
+    for (var r = 0; r < SIZE; r++) {
+      for (var c = 0; c < SIZE; c++) {
+        if (grid[r][c] === 0) empty.push({ r: r, c: c });
+      }
+    }
+    if (empty.length === 0) return null;
+
+    var pos = empty[Math.floor(Math.random() * empty.length)];
+    var value = Math.random() < 0.9 ? 2 : 4;
+    grid[pos.r][pos.c] = value;
+
+    var tile = {
+      id: ++tileIdCounter,
+      value: value,
+      row: pos.r,
+      col: pos.c,
+      merged: false,
+      isNew: true,
+      element: null
+    };
+    tiles.push(tile);
+    return tile;
+  }
+
+  // 创建瓦片DOM元素
+  function createTileElement(tile) {
+    var el = document.createElement("div");
+    el.className = "tile " + getTileClass(tile.value);
+
+    // 光效层
+    var glow = document.createElement("div");
+    glow.className = "tile-glow";
+    el.appendChild(glow);
+
+    // 高光层
+    var shine = document.createElement("div");
+    shine.className = "tile-shine";
+    el.appendChild(shine);
+
+    // 境界名
+    var nameEl = document.createElement("div");
+    nameEl.className = "tile-name";
+    nameEl.textContent = getRealmName(tile.value);
+    el.appendChild(nameEl);
+
+    // 数字
+    var numEl = document.createElement("div");
+    numEl.className = "tile-num";
+    numEl.textContent = tile.value;
+    el.appendChild(numEl);
+
+    // 大数字缩小
+    if (tile.value >= 128) {
+      el.classList.add("big-num");
+    }
+
+    // 在追加到DOM前设置初始位置，避免闪烁
+    var initPos = tilePos(tile.row, tile.col);
+    var initTransform = "translate(" + initPos.x + "px, " + initPos.y + "px)";
+    el.style.setProperty("--pos", initTransform);
+    el.style.transform = initTransform;
+
+    tile.element = el;
+    tileLayerEl.appendChild(el);
+  }
+
+  // 定位瓦片（设置transform）
+  function positionTile(tile) {
+    var pos = tilePos(tile.row, tile.col);
+    var transform = "translate(" + pos.x + "px, " + pos.y + "px)";
+    tile.element.style.setProperty("--pos", transform);
+    tile.element.style.transform = transform;
+  }
+
+  // 渲染所有瓦片
+  function renderTiles() {
+    tiles.forEach(function (tile) {
+      if (!tile.element) {
+        createTileElement(tile);
+      }
+      positionTile(tile);
+
+      // 应用动画类
+      if (tile.isNew) {
+        tile.element.classList.add("new");
+        // 动画结束后移除class
+        (function (el) {
+          setTimeout(function () {
+            el.classList.remove("new");
+          }, 260);
+        })(tile.element);
+        tile.isNew = false;
+      }
+
+      if (tile.merged) {
+        tile.element.classList.remove("merged");
+        // 强制重排以重启动画
+        void tile.element.offsetWidth;
+        tile.element.classList.add("merged");
+        (function (el) {
+          setTimeout(function () {
+            el.classList.remove("merged");
+          }, 300);
+        })(tile.element);
+        tile.merged = false;
+      }
+    });
+  }
+
+  // 更新瓦片显示值和样式（合并后）
+  function updateTileDisplay(tile) {
+    tile.element.className = "tile " + getTileClass(tile.value);
+    // 重建内部
+    tile.element.innerHTML = "";
+
+    var glow = document.createElement("div");
+    glow.className = "tile-glow";
+    tile.element.appendChild(glow);
+
+    var shine = document.createElement("div");
+    shine.className = "tile-shine";
+    tile.element.appendChild(shine);
+
+    var nameEl = document.createElement("div");
+    nameEl.className = "tile-name";
+    nameEl.textContent = getRealmName(tile.value);
+    tile.element.appendChild(nameEl);
+
+    var numEl = document.createElement("div");
+    numEl.className = "tile-num";
+    numEl.textContent = tile.value;
+    tile.element.appendChild(numEl);
+
+    if (tile.value >= 128) {
+      tile.element.classList.add("big-num");
+    }
+  }
+
+  // 移除瓦片DOM
+  function removeTileElement(tile) {
+    if (tile.element && tile.element.parentNode) {
+      tile.element.parentNode.removeChild(tile.element);
+    }
+  }
+
+  /* ==================== 移动逻辑 ==================== */
+
+  // 方向: 'left', 'right', 'up', 'down'
+  function move(direction) {
+    if (isAnimating || gameOver) return;
+
+    // 保存当前状态用于撤销
+    var prevState = snapshotState();
+
+    // 重置所有瓦片的合并标记
+    tiles.forEach(function (t) { t.merged = false; });
+
+    var moved = false;
+    var mergeEvents = []; // 记录合并事件，用于粒子效果
+    var scoreGain = 0;
+
+    // 根据方向确定遍历顺序
+    // 我们需要从移动方向的"前方"开始处理
+    var traversals = getTraversals(direction);
+
+    // 临时清除grid，用瓦片对象重新构建
+    for (var r = 0; r < SIZE; r++) {
+      for (var c = 0; c < SIZE; c++) {
+        grid[r][c] = 0;
+      }
+    }
+
+    // 遍历每个位置
+    traversals.rows.forEach(function (row) {
+      traversals.cols.forEach(function (col) {
+        var tile = findTileAt(row, col, tiles);
+        if (!tile) return;
+
+        // 找到该方向上能移动到的最远位置
+        var dest = findFarthestPosition(row, col, direction);
+
+        // 检查目标位置的下一个是否有可合并的瓦片
+        var nextPos = getNextPos(dest.row, dest.col, direction);
+        var nextTile = null;
+        if (nextPos && inBounds(nextPos.row, nextPos.col)) {
+          nextTile = findTileAt(nextPos.row, nextPos.col, tiles);
+        }
+
+        // 合并条件：目标位置有瓦片，值相同，且该瓦片本次未合并过
+        if (nextTile && nextTile.value === tile.value && !nextTile.merged && nextTile.id !== tile.id) {
+          // 合并
+          nextTile.value *= 2;
+          nextTile.merged = true;
+          scoreGain += nextTile.value;
+          score += nextTile.value;
+
+          // 记录合并事件（用于粒子）—— 需要加上gap偏移，因为fxCanvas从棋盘(0,0)开始，而瓦片层从(gap,gap)开始
+          var mergePos = tilePos(nextTile.row, nextTile.col);
+          var gapOffset = getGap();
+          mergeEvents.push({
+            x: mergePos.x + getCellSize() / 2 + gapOffset,
+            y: mergePos.y + getCellSize() / 2 + gapOffset,
+            value: nextTile.value
+          });
+
+          // 检查突破
+          checkBreakthrough(nextTile.value);
+
+          // 检查胜利
+          if (nextTile.value === WIN_VALUE && !hasWon) {
+            hasWon = true;
+          }
+
+          // 移动当前瓦片到合并位置（然后删除）
+          tile.row = nextTile.row;
+          tile.col = nextTile.col;
+          tile._toRemove = true;
+          moved = true;
+        } else {
+          // 普通移动
+          if (dest.row !== row || dest.col !== col) {
+            moved = true;
+          }
+          tile.row = dest.row;
+          tile.col = dest.col;
+          grid[dest.row][dest.col] = tile.value;
+        }
+      });
+    });
+
+    if (!moved) {
+      // 没有移动，恢复合并标记
+      tiles.forEach(function (t) { t.merged = false; });
+      // 重建grid（因为上面被清空了）
+      rebuildGrid();
+      return;
+    }
+
+    // 保存历史
+    history.push(prevState);
+    if (history.length > MAX_HISTORY) history.shift();
+
+    isAnimating = true;
+
+    // 1. 先移动所有瓦片到目标位置（CSS transition动画）
+    tiles.forEach(function (tile) {
+      positionTile(tile);
+    });
+
+    // 2. 动画结束后：删除被合并的瓦片，更新合并后的瓦片显示，生成新瓦片
+    setTimeout(function () {
+      // 删除被合并的瓦片
+      var toRemove = tiles.filter(function (t) { return t._toRemove; });
+      toRemove.forEach(function (t) {
+        removeTileElement(t);
+      });
+      tiles = tiles.filter(function (t) { return !t._toRemove; });
+
+      // 更新合并后瓦片的显示（不在此处添加动画类，由renderTiles统一处理）
+      tiles.forEach(function (tile) {
+        if (tile.merged) {
+          updateTileDisplay(tile);
+        }
+      });
+
+      // 重建grid数据，确保addRandomTile使用正确的空位信息
+      rebuildGrid();
+
+      // 生成新瓦片
+      addRandomTile();
+      renderTiles();
+
+      // 粒子爆发
+      mergeEvents.forEach(function (evt) {
+        spawnMergeParticles(evt.x, evt.y, evt.value);
+      });
+
+      // 音效
+      if (mergeEvents.length > 0) {
+        playMergeSound(mergeEvents.length);
+        // 震动反馈
+        if (navigator.vibrate) navigator.vibrate(30);
+      } else {
+        playMoveSound();
+      }
+
+      // 更新分数显示（带bump动画）
+      updateScore(true);
+
+      updateUndoButton();
+      isAnimating = false;
+
+      // 检查游戏结束（grid已在上方rebuildGrid中更新）
+      if (!canMove()) {
+        gameOver = true;
+        showGameOver(false);
+      }
+
+      // 检查胜利
+      if (hasWon && !continueAfterWin) {
+        showGameOver(true);
+      }
+    }, 140);
+  }
+
+  // 重建grid数据（从tiles）
+  function rebuildGrid() {
+    for (var r = 0; r < SIZE; r++) {
+      for (var c = 0; c < SIZE; c++) {
+        grid[r][c] = 0;
+      }
+    }
+    tiles.forEach(function (t) {
+      grid[t.row][t.col] = t.value;
+    });
+  }
+
+  // 获取遍历顺序（从移动方向的前方开始）
+  function getTraversals(direction) {
+    var rows = [0, 1, 2, 3];
+    var cols = [0, 1, 2, 3];
+    if (direction === "right") cols = [3, 2, 1, 0];
+    if (direction === "down") rows = [3, 2, 1, 0];
+    return { rows: rows, cols: cols };
+  }
+
+  // 在tiles中找指定位置的瓦片（排除标记删除的）
+  function findTileAt(row, col, tileList) {
+    for (var i = 0; i < tileList.length; i++) {
+      if (tileList[i].row === row && tileList[i].col === col && !tileList[i]._toRemove) {
+        return tileList[i];
+      }
+    }
+    return null;
+  }
+
+  // 找到从(row,col)沿direction方向能移动到的最远空位
+  function findFarthestPosition(row, col, direction) {
+    var r = row, c = col;
+    var dr = 0, dc = 0;
+    if (direction === "left") dc = -1;
+    else if (direction === "right") dc = 1;
+    else if (direction === "up") dr = -1;
+    else if (direction === "down") dr = 1;
+
+    while (true) {
+      var nr = r + dr;
+      var nc = c + dc;
+      if (!inBounds(nr, nc)) break;
+      // 检查目标位置是否已被占用（grid中已有值 或 有瓦片在那里）
+      if (grid[nr][nc] !== 0) break;
+      // 也检查tiles中是否有瓦片在那个位置（可能在移动过程中）
+      if (findTileAt(nr, nc, tiles)) break;
+      r = nr;
+      c = nc;
+    }
+    return { row: r, col: c };
+  }
+
+  // 获取下一个位置
+  function getNextPos(row, col, direction) {
+    var dr = 0, dc = 0;
+    if (direction === "left") dc = -1;
+    else if (direction === "right") dc = 1;
+    else if (direction === "up") dr = -1;
+    else if (direction === "down") dr = 1;
+    return { row: row + dr, col: col + dc };
+  }
+
+  function inBounds(row, col) {
+    return row >= 0 && row < SIZE && col >= 0 && col < SIZE;
+  }
+
+  // 检查是否还能移动
+  function canMove() {
+    // 有空格
+    for (var r = 0; r < SIZE; r++) {
+      for (var c = 0; c < SIZE; c++) {
+        if (grid[r][c] === 0) return true;
+      }
+    }
+    // 有相邻相同值
+    for (var r = 0; r < SIZE; r++) {
+      for (var c = 0; c < SIZE; c++) {
+        var v = grid[r][c];
+        if (c < SIZE - 1 && grid[r][c + 1] === v) return true;
+        if (r < SIZE - 1 && grid[r + 1][c] === v) return true;
+      }
+    }
+    return false;
+  }
+
+  /* ==================== 突破提示 ==================== */
+
+  function checkBreakthrough(value) {
+    if (BREAKTHROUGH_MSG[value] && !shownBreakthroughs[value]) {
+      shownBreakthroughs[value] = true;
+      showBreakthrough(value);
+    }
+  }
+
+  function showBreakthrough(value) {
+    btTextEl.textContent = BREAKTHROUGH_MSG[value] || "突破！";
+    btSubEl.textContent = getRealmFull(value);
+    btToastEl.classList.remove("show");
+    void btToastEl.offsetWidth;
+    btToastEl.classList.add("show");
+    setTimeout(function () {
+      btToastEl.classList.remove("show");
+    }, 1700);
+
+    // 突破音效
+    playBreakthroughSound();
+
+    // 突破震动
+    if (navigator.vibrate) navigator.vibrate([50, 30, 80]);
+  }
+
+  /* ==================== 游戏结束/胜利 ==================== */
+
+  function showGameOver(isVictory) {
+    overlayScoreEl.textContent = score;
+    if (isVictory) {
+      overlayEl.classList.add("victory");
+      overlayTitleEl.textContent = "得道成仙";
+      overlaySubEl.textContent = "天仙之境，大道已成";
+      // 继续游戏按钮
+      if (!continueAfterWin) {
+        // 添加继续按钮
+        var continueBtn = document.createElement("button");
+        continueBtn.className = "btn";
+        continueBtn.style.marginTop = "12px";
+        continueBtn.innerHTML = "<span class='btn-icon'>→</span>继续修炼";
+        continueBtn.id = "btnContinue";
+        continueBtn.onclick = function () {
+          continueAfterWin = true;
+          overlayEl.classList.remove("show");
+        };
+        // 插入到重开按钮前面
+        overlayEl.insertBefore(continueBtn, btnOverlayRestart);
+      }
+    } else {
+      overlayEl.classList.remove("victory");
+      overlayTitleEl.textContent = "道心已断";
+      overlaySubEl.textContent = "修仙之路，暂止于此";
+      // 移除继续按钮
+      var existing = document.getElementById("btnContinue");
+      if (existing) existing.remove();
+    }
+    overlayEl.classList.add("show");
+  }
+
+  /* ==================== 撤销 ==================== */
+
+  function undo() {
+    if (history.length === 0 || isAnimating) return;
+    var state = history.pop();
+    restoreState(state);
+    gameOver = false;
+    overlayEl.classList.remove("show");
+    updateUndoButton();
+    playMoveSound();
+  }
+
+  function updateUndoButton() {
+    btnUndo.disabled = history.length === 0;
+  }
+
+  /* ==================== 分数更新 ==================== */
+
+  function updateScore(bump) {
+    scoreEl.textContent = score;
+    if (score > bestScore) {
+      bestScore = score;
+      localStorage.setItem("dao2048_best", String(bestScore));
+    }
+    bestEl.textContent = bestScore;
+
+    if (bump) {
+      scoreEl.classList.remove("bump");
+      void scoreEl.offsetWidth;
+      scoreEl.classList.add("bump");
+      setTimeout(function () {
+        scoreEl.classList.remove("bump");
+      }, 200);
+    }
+  }
+
+  /* ==================== 粒子效果 ==================== */
+
+  // 合并粒子爆发
+  function spawnMergeParticles(x, y, value) {
+    var count = value >= 128 ? 20 : 14;
+    var colors = getParticleColors(value);
+
+    for (var i = 0; i < count; i++) {
+      var angle = (Math.PI * 2 * i) / count + Math.random() * 0.3;
+      var speed = 1.5 + Math.random() * 2.5;
+      particles.push({
+        x: x,
+        y: y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: 2 + Math.random() * 4,
+        life: 1.0,
+        decay: 0.015 + Math.random() * 0.015,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        gravity: 0.05
+      });
+    }
+
+    // 额外金色火星
+    for (var j = 0; j < 6; j++) {
+      var ang = Math.random() * Math.PI * 2;
+      var spd = 0.5 + Math.random() * 1.5;
+      particles.push({
+        x: x,
+        y: y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 1,
+        size: 1 + Math.random() * 2,
+        life: 1.0,
+        decay: 0.008,
+        color: "#f5d76e",
+        gravity: 0.03
+      });
+    }
+  }
+
+  // 根据瓦片值获取粒子颜色
+  function getParticleColors(value) {
+    var colorMap = {
+      2:    ["#80c878", "#3a6b54", "#b8f5cc"],
+      4:    ["#5aa8e0", "#2a6e94", "#b0dfff"],
+      8:    ["#f5c842", "#7a5c00", "#ffe8a0"],
+      16:   ["#e85098", "#9e2e5c", "#ffc0d8"],
+      32:   ["#a050e0", "#6e2e9e", "#d8b0ff"],
+      64:   ["#5078e0", "#2e5e9e", "#b0c8ff"],
+      128:  ["#e08c3c", "#9e5e2e", "#ffd0a0"],
+      256:  ["#e03c3c", "#9e2e2e", "#ffb0b0"],
+      512:  ["#8ce03c", "#5e9e2e", "#c8ff90"],
+      1024: ["#3ce0d0", "#2e9e8a", "#a0fff0"],
+      2048: ["#f5d76e", "#fff5d0", "#c9a227"]
+    };
+    return colorMap[value] || ["#f5d76e", "#ffffff", "#c9a227"];
+  }
+
+  /* ==================== 背景星点/灵气 ==================== */
+
+  function initBackground() {
+    bgStars = [];
+    bgQi = [];
+
+    var w = window.innerWidth;
+    var h = window.innerHeight;
+
+    // 星点
+    var starCount = Math.floor((w * h) / 8000);
+    for (var i = 0; i < starCount; i++) {
+      bgStars.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        size: Math.random() * 1.5 + 0.3,
+        opacity: Math.random() * 0.6 + 0.2,
+        twinkleSpeed: Math.random() * 0.02 + 0.005,
+        twinklePhase: Math.random() * Math.PI * 2
+      });
+    }
+
+    // 灵气粒子（飘动）
+    var qiCount = Math.floor((w * h) / 25000);
+    for (var j = 0; j < qiCount; j++) {
+      bgQi.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        size: Math.random() * 3 + 1,
+        vx: (Math.random() - 0.5) * 0.3,
+        vy: -Math.random() * 0.4 - 0.1,
+        opacity: Math.random() * 0.3 + 0.1,
+        hue: Math.random() * 60 + 200, // 蓝紫色系
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  /* ==================== 动画循环 ==================== */
+
+  var lastTime = 0;
+
+  function animate(time) {
+    var dt = time - lastTime;
+    lastTime = time;
+
+    // 更新合并粒子
+    updateParticles(dt);
+    // 绘制合并粒子
+    drawParticles();
+
+    // 更新背景
+    updateBackground(dt);
+    drawBackground();
+
+    requestAnimationFrame(animate);
+  }
+
+  function updateParticles(dt) {
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.vy += p.gravity;
+      p.vx *= 0.98;
+      p.life -= p.decay;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+      }
+    }
+  }
+
+  function drawParticles() {
+    fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+    fxCtx.save();
+    fxCtx.globalCompositeOperation = "lighter";
+
+    for (var i = 0; i < particles.length; i++) {
+      var p = particles[i];
+      var alpha = Math.max(0, p.life);
+
+      // 光晕
+      var grad = fxCtx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size * 3);
+      grad.addColorStop(0, hexToRgba(p.color, alpha * 0.8));
+      grad.addColorStop(0.5, hexToRgba(p.color, alpha * 0.3));
+      grad.addColorStop(1, hexToRgba(p.color, 0));
+      fxCtx.fillStyle = grad;
+      fxCtx.beginPath();
+      fxCtx.arc(p.x, p.y, p.size * 3, 0, Math.PI * 2);
+      fxCtx.fill();
+
+      // 核心
+      fxCtx.fillStyle = hexToRgba(p.color, alpha);
+      fxCtx.beginPath();
+      fxCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      fxCtx.fill();
+    }
+
+    fxCtx.restore();
+  }
+
+  function hexToRgba(hex, alpha) {
+    // 支持 #rgb, #rrggbb 格式
+    var r, g, b;
+    if (hex.length === 4) {
+      r = parseInt(hex[1] + hex[1], 16);
+      g = parseInt(hex[2] + hex[2], 16);
+      b = parseInt(hex[3] + hex[3], 16);
+    } else {
+      r = parseInt(hex.slice(1, 3), 16);
+      g = parseInt(hex.slice(3, 5), 16);
+      b = parseInt(hex.slice(5, 7), 16);
+    }
+    return "rgba(" + r + "," + g + "," + b + "," + alpha + ")";
+  }
+
+  function updateBackground(dt) {
+    var w = bgCanvas.width;
+    var h = bgCanvas.height;
+
+    // 更新星点闪烁
+    for (var i = 0; i < bgStars.length; i++) {
+      bgStars[i].twinklePhase += bgStars[i].twinkleSpeed;
+    }
+
+    // 更新灵气粒子
+    for (var j = 0; j < bgQi.length; j++) {
+      var q = bgQi[j];
+      q.x += q.vx + Math.sin(q.phase) * 0.2;
+      q.y += q.vy;
+      q.phase += 0.01;
+      if (q.y < -10) {
+        q.y = h + 10;
+        q.x = Math.random() * w;
+      }
+      if (q.x < -10) q.x = w + 10;
+      if (q.x > w + 10) q.x = -10;
+    }
+  }
+
+  function drawBackground() {
+    var w = bgCanvas.width;
+    var h = bgCanvas.height;
+    bgCtx.clearRect(0, 0, w, h);
+
+    // 绘制星点
+    for (var i = 0; i < bgStars.length; i++) {
+      var s = bgStars[i];
+      var opacity = s.opacity * (0.5 + 0.5 * Math.sin(s.twinklePhase));
+      bgCtx.fillStyle = "rgba(255, 255, 255, " + opacity + ")";
+      bgCtx.beginPath();
+      bgCtx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+      bgCtx.fill();
+    }
+
+    // 绘制灵气粒子
+    bgCtx.save();
+    bgCtx.globalCompositeOperation = "lighter";
+    for (var j = 0; j < bgQi.length; j++) {
+      var q = bgQi[j];
+      var grad = bgCtx.createRadialGradient(q.x, q.y, 0, q.x, q.y, q.size * 4);
+      grad.addColorStop(0, "hsla(" + q.hue + ", 70%, 65%, " + q.opacity + ")");
+      grad.addColorStop(1, "hsla(" + q.hue + ", 70%, 65%, 0)");
+      bgCtx.fillStyle = grad;
+      bgCtx.beginPath();
+      bgCtx.arc(q.x, q.y, q.size * 4, 0, Math.PI * 2);
+      bgCtx.fill();
+    }
+    bgCtx.restore();
+  }
+
+  /* ==================== Canvas 尺寸适配 ==================== */
+
+  function resizeCanvases() {
+    var dpr = window.devicePixelRatio || 1;
+
+    // 背景canvas
+    bgCanvas.width = window.innerWidth * dpr;
+    bgCanvas.height = window.innerHeight * dpr;
+    bgCanvas.style.width = window.innerWidth + "px";
+    bgCanvas.style.height = window.innerHeight + "px";
+    bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // 特效canvas —— 使用clientWidth/clientHeight（padding box尺寸，不含边框）
+    var cw = boardEl.clientWidth;
+    var ch = boardEl.clientHeight;
+    fxCanvas.width = cw * dpr;
+    fxCanvas.height = ch * dpr;
+    fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // 重新初始化背景粒子
+    initBackground();
+  }
+
+  /* ==================== 音效（Web Audio API） ==================== */
+
+  var audioCtx = null;
+
+  function getAudioCtx() {
+    if (!audioCtx) {
+      try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      } catch (e) {
+        audioCtx = null;
+      }
+    }
+    return audioCtx;
+  }
+
+  function playTone(freq, duration, type, volume) {
+    if (!soundEnabled) return;
+    var ctx = getAudioCtx();
+    if (!ctx) return;
+
+    var osc = ctx.createOscillator();
+    var gain = ctx.createGain();
+
+    osc.type = type || "sine";
+    osc.frequency.value = freq;
+
+    gain.gain.setValueAtTime(0, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(volume || 0.15, ctx.currentTime + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + duration);
+  }
+
+  function playMoveSound() {
+    playTone(200, 0.08, "sine", 0.06);
+  }
+
+  function playMergeSound(count) {
+    // 多次合并时音调递增
+    for (var i = 0; i < count; i++) {
+      (function (i) {
+        setTimeout(function () {
+          playTone(330 + i * 60, 0.15, "triangle", 0.1);
+        }, i * 40);
+      })(i);
+    }
+  }
+
+  function playBreakthroughSound() {
+    // 上升音阶
+    var notes = [392, 494, 587, 784];
+    notes.forEach(function (freq, i) {
+      setTimeout(function () {
+        playTone(freq, 0.2, "triangle", 0.12);
+      }, i * 80);
+    });
+  }
+
+  /* ==================== 输入处理 ==================== */
+
+  // 键盘
+  document.addEventListener("keydown", function (e) {
+    var key = e.key.toLowerCase();
+    var direction = null;
+    if (key === "arrowleft" || key === "a") direction = "left";
+    else if (key === "arrowright" || key === "d") direction = "right";
+    else if (key === "arrowup" || key === "w") direction = "up";
+    else if (key === "arrowdown" || key === "s") direction = "down";
+
+    if (direction) {
+      e.preventDefault();
+      // 恢复音频上下文（用户交互后）
+      var ctx = getAudioCtx();
+      if (ctx && ctx.state === "suspended") ctx.resume();
+      move(direction);
+    }
+  });
+
+  // 触摸滑动
+  var touchStartX = 0, touchStartY = 0;
+  var touchActive = false;
+
+  boardEl.addEventListener("touchstart", function (e) {
+    if (e.touches.length === 1) {
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+      touchActive = true;
+    }
+  }, { passive: true });
+
+  boardEl.addEventListener("touchmove", function (e) {
+    if (touchActive) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  boardEl.addEventListener("touchend", function (e) {
+    if (!touchActive) return;
+    touchActive = false;
+
+    var touch = e.changedTouches[0];
+    var dx = touch.clientX - touchStartX;
+    var dy = touch.clientY - touchStartY;
+
+    var absDx = Math.abs(dx);
+    var absDy = Math.abs(dy);
+    var threshold = 30;
+
+    if (Math.max(absDx, absDy) < threshold) return;
+
+    var direction;
+    if (absDx > absDy) {
+      direction = dx > 0 ? "right" : "left";
+    } else {
+      direction = dy > 0 ? "down" : "up";
+    }
+
+    var ctx = getAudioCtx();
+    if (ctx && ctx.state === "suspended") ctx.resume();
+
+    move(direction);
+  }, { passive: true });
+
+  // 鼠标滑动（桌面端也支持鼠标拖拽）
+  var mouseStartX = 0, mouseStartY = 0;
+  var mouseActive = false;
+
+  boardEl.addEventListener("mousedown", function (e) {
+    mouseStartX = e.clientX;
+    mouseStartY = e.clientY;
+    mouseActive = true;
+  });
+
+  boardEl.addEventListener("mouseup", function (e) {
+    if (!mouseActive) return;
+    mouseActive = false;
+
+    var dx = e.clientX - mouseStartX;
+    var dy = e.clientY - mouseStartY;
+    var absDx = Math.abs(dx);
+    var absDy = Math.abs(dy);
+    var threshold = 30;
+
+    if (Math.max(absDx, absDy) < threshold) return;
+
+    var direction;
+    if (absDx > absDy) {
+      direction = dx > 0 ? "right" : "left";
+    } else {
+      direction = dy > 0 ? "down" : "up";
+    }
+    move(direction);
+  });
+
+  /* ==================== 按钮事件 ==================== */
+
+  btnRestart.addEventListener("click", function () {
+    var ctx = getAudioCtx();
+    if (ctx && ctx.state === "suspended") ctx.resume();
+    initGame();
+    playMoveSound();
+  });
+
+  btnOverlayRestart.addEventListener("click", function () {
+    initGame();
+    playMoveSound();
+  });
+
+  btnUndo.addEventListener("click", function () {
+    undo();
+  });
+
+  btnSound.addEventListener("click", function () {
+    soundEnabled = !soundEnabled;
+    btnSound.style.opacity = soundEnabled ? "1" : "0.4";
+    btnSound.style.textDecoration = soundEnabled ? "none" : "line-through";
+  });
+
+  /* ==================== 窗口大小变化 ==================== */
+
+  var resizeTimer = null;
+  window.addEventListener("resize", function () {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      resizeCanvases();
+      // 重新定位所有瓦片
+      tiles.forEach(function (tile) {
+        positionTile(tile);
+      });
+    }, 150);
+  });
+
+  /* ==================== 手机返回键拦截 ==================== */
+
+  var exitModal = document.getElementById("exitModal");
+  var btnExitCancel = document.getElementById("btnExitCancel");
+  var btnExitConfirm = document.getElementById("btnExitConfirm");
+  var exitConfirmed = false; // 标记用户是否确认离开
+
+  // 推入一个历史状态，使返回键触发 popstate 而非直接退出
+  function pushHistoryState() {
+    if (window.history && window.history.pushState) {
+      history.pushState({ app: "dadao-2048" }, "", "");
+    }
+  }
+
+  // 监听 popstate（手机返回键 / 浏览器后退）
+  window.addEventListener("popstate", function (e) {
+    if (exitConfirmed) return; // 用户已确认离开，放行
+
+    // 重新推入状态，防止直接退出
+    pushHistoryState();
+
+    // 显示退出确认弹窗
+    exitModal.classList.add("show");
+  });
+
+  // 桌面端关闭/刷新页面时提示（有游戏进度时）
+  window.addEventListener("beforeunload", function (e) {
+    if (exitConfirmed) return;
+    if (score > 0) {
+      e.preventDefault();
+      e.returnValue = "";
+      return "";
+    }
+  });
+
+  // 取消离开
+  btnExitCancel.addEventListener("click", function () {
+    exitModal.classList.remove("show");
+  });
+
+  // 确认离开
+  btnExitConfirm.addEventListener("click", function () {
+    exitModal.classList.remove("show");
+    exitConfirmed = true;
+    // 后退一步离开页面
+    history.back();
+  });
+
+  /* ==================== 启动 ==================== */
+
+  function start() {
+    initGridBg();
+    resizeCanvases();
+    initGame();
+    requestAnimationFrame(animate);
+    // 推入历史状态，拦截手机返回键
+    pushHistoryState();
+  }
+
+  // 等待DOM和字体加载
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start);
+  } else {
+    start();
+  }
+
+})();
+</script>
+
+</body>
+</html>
