@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>大道推演 · 寻道二零四八</title>
+<title>大道推演 · 张益达的2048</title>
 <style>
 /* ========================================================================
    大道推演 — 寻道大千风格2048
@@ -31,7 +31,7 @@
   --text-dim: #8888aa;
 
   /* 尺寸 */
-  --board-size: 460px;
+  --board-size: min(460px, 92vw);
   --gap: 12px;
   --cell-size: calc((var(--board-size) - var(--gap) * 5) / 4);
   --radius: 10px;
@@ -669,12 +669,6 @@ html, body {
 
 /* ---------- 响应式 ---------- */
 @media (max-width: 520px) {
-  :root {
-    --board-size: calc(100vw - 32px);
-    --gap: 10px;
-    --radius: 8px;
-  }
-
   .title { font-size: 26px; letter-spacing: 4px; }
   .subtitle { font-size: 11px; }
   .score-box { min-width: 100px; padding: 6px 14px; }
@@ -915,15 +909,24 @@ html, body {
     return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   }
 
-  // 动态获取格子尺寸（响应式）
+  // 动态获取格子尺寸（响应式）—— 用真实像素测量，不依赖CSS变量解析
   function getCellSize() {
-    var gap = parseFloat(getCSSVar("--gap"));
-    var boardSize = parseFloat(getCSSVar("--board-size"));
-    return (boardSize - gap * (SIZE + 1)) / SIZE;
+    var boardEl = document.getElementById("board");
+    if (!boardEl) return 80;
+    var rect = boardEl.getBoundingClientRect();
+    var gap = getGap();
+    return (rect.width - gap * (SIZE + 1)) / SIZE;
   }
 
   function getGap() {
-    return parseFloat(getCSSVar("--gap"));
+    // 优先用 JS 测量的 gap，从 grid-bg 实际 gap 读取
+    var gridBg = document.getElementById("gridBg");
+    if (gridBg) {
+      var s = window.getComputedStyle(gridBg);
+      var g = parseFloat(s.gap || s.rowGap || "0");
+      if (g) return g;
+    }
+    return 12;
   }
 
   // 计算瓦片在棋盘上的像素位置
@@ -1108,6 +1111,16 @@ html, body {
     var transform = "translate(" + pos.x + "px, " + pos.y + "px)";
     tile.element.style.setProperty("--pos", transform);
     tile.element.style.transform = transform;
+  }
+
+  // 重新定位所有瓦片（用于屏幕尺寸/方向变化时）
+  function repositionAllTiles() {
+    if (typeof isAnimating !== "undefined" && isAnimating) return; // 动画期间不打断
+    tiles.forEach(function (tile) {
+      if (tile.element && tile.row >= 0 && tile.col >= 0) {
+        positionTile(tile);
+      }
+    });
   }
 
   // 渲染所有瓦片
@@ -1978,23 +1991,96 @@ html, body {
   var btnExitCancel = document.getElementById("btnExitCancel");
   var btnExitConfirm = document.getElementById("btnExitConfirm");
   var exitConfirmed = false; // 标记用户是否确认离开
+  var historyStateCount = 0; // 推入的历史状态数量，用于持续推入
+  var MAX_HISTORY_PUSH = 5;  // 最多持续推入 5 次，避免无限增长
 
-  // 推入一个历史状态，使返回键触发 popstate 而非直接退出
+  // 推入历史状态，使返回键触发 popstate 而非直接退出
   function pushHistoryState() {
     if (window.history && window.history.pushState) {
-      history.pushState({ app: "dadao-2048" }, "", "");
+      try {
+        history.pushState({ app: "dadao-2048", t: Date.now() }, "", location.href);
+        historyStateCount++;
+      } catch (e) {}
     }
   }
 
-  // 监听 popstate（手机返回键 / 浏览器后退）
-  window.addEventListener("popstate", function (e) {
-    if (exitConfirmed) return; // 用户已确认离开，放行
+  // 持续推入历史状态（用于应对 iOS/Android 边缘滑返回手势）
+  function maintainHistory() {
+    if (exitConfirmed) return;
+    if (historyStateCount < MAX_HISTORY_PUSH) {
+      pushHistoryState();
+    }
+  }
 
-    // 重新推入状态，防止直接退出
-    pushHistoryState();
+  // 拦截浏览器返回手势
+  function interceptBackGesture(e) {
+    if (exitConfirmed) return;
+    if (e && e.preventDefault) e.preventDefault();
 
     // 显示退出确认弹窗
     exitModal.classList.add("show");
+
+    // 持续推入历史状态，应对连续左滑
+    maintainHistory();
+
+    // 异步再推一次，应对系统手势
+    setTimeout(maintainHistory, 100);
+  }
+
+  // 监听 popstate（手机返回键 / 浏览器后退）
+  window.addEventListener("popstate", interceptBackGesture);
+
+  // 兼容部分浏览器用 hashchange
+  window.addEventListener("hashchange", function (e) {
+    if (exitConfirmed) return;
+    // 阻止默认跳转，弹窗
+    e.preventDefault && e.preventDefault();
+    exitModal.classList.add("show");
+    pushHistoryState();
+  });
+
+  // iOS 边缘滑返回手势（部分浏览器通过 overscroll-behavior 控制）
+  // 在 body 上禁用过度滚动
+  document.addEventListener("touchmove", function (e) {
+    // 阻止页面级 touchmove（棋盘区域已经 touch-action:none）
+    if (e.touches.length === 1) {
+      // 边缘左滑返回手势：touchstart 在屏幕左边缘 30px 内
+      var t = e.touches[0];
+      if (t && t.clientX < 30 && typeof e.scale === "undefined") {
+        // 不阻止默认行为，但记录位置供 popstate 配合
+        if (window.__edgeBackHint) {
+          // 已经在处理
+        } else {
+          window.__edgeBackHint = true;
+          setTimeout(function () { window.__edgeBackHint = false; }, 500);
+        }
+      }
+    }
+  }, { passive: true });
+
+  // 页面隐藏时不强退（BFCache）
+  window.addEventListener("pagehide", function (e) {
+    if (exitConfirmed) return;
+    if (score > 0 && typeof e.persisted !== "undefined" && e.persisted) {
+      // 页面进入 BFCache，恢复时刷新历史
+      maintainHistory();
+    }
+  });
+
+  // 取消离开
+  btnExitCancel.addEventListener("click", function () {
+    exitModal.classList.remove("show");
+    // 重新推入历史状态，应对连续左滑
+    pushHistoryState();
+    setTimeout(pushHistoryState, 50);
+  });
+
+  // 确认离开
+  btnExitConfirm.addEventListener("click", function () {
+    exitModal.classList.remove("show");
+    exitConfirmed = true;
+    // 后退一步离开页面
+    history.back();
   });
 
   // 桌面端关闭/刷新页面时提示（有游戏进度时）
@@ -2007,19 +2093,6 @@ html, body {
     }
   });
 
-  // 取消离开
-  btnExitCancel.addEventListener("click", function () {
-    exitModal.classList.remove("show");
-  });
-
-  // 确认离开
-  btnExitConfirm.addEventListener("click", function () {
-    exitModal.classList.remove("show");
-    exitConfirmed = true;
-    // 后退一步离开页面
-    history.back();
-  });
-
   /* ==================== 启动 ==================== */
 
   function start() {
@@ -2027,8 +2100,27 @@ html, body {
     resizeCanvases();
     initGame();
     requestAnimationFrame(animate);
-    // 推入历史状态，拦截手机返回键
+    // 推入历史状态，拦截手机返回键（连续推入，应对左滑手势）
     pushHistoryState();
+    setTimeout(pushHistoryState, 50);
+    setTimeout(pushHistoryState, 200);
+    // 监听棋盘尺寸变化（旋转、地址栏收起来等），重算瓦片位置
+    var boardEl = document.getElementById("board");
+    if (boardEl && window.ResizeObserver) {
+      new ResizeObserver(function () {
+        if (typeof repositionAllTiles === "function") {
+          repositionAllTiles();
+        }
+        resizeCanvases();
+      }).observe(boardEl);
+    } else {
+      window.addEventListener("resize", function () {
+        if (typeof repositionAllTiles === "function") {
+          repositionAllTiles();
+        }
+        resizeCanvases();
+      });
+    }
   }
 
   // 等待DOM和字体加载
